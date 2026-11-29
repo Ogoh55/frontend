@@ -7,7 +7,7 @@
  * is sent with `credentials: "same-origin"`.
  */
 
-import { httpError, VaultSdkError } from "./errors";
+import { httpError, timeoutError, VaultSdkError } from "./errors";
 import type { DepositResult, VaultDetail, VaultSummary, WithdrawResult } from "./types";
 import {
   assertAmountPrecision,
@@ -17,11 +17,16 @@ import {
   parseWithdrawResult,
 } from "./validate";
 
+/** Per-request time budget. Covers the response body read as well as the headers. */
+export const DEFAULT_VAULT_TIMEOUT_MS = 10_000;
+
 export interface VaultTransportRequest {
   method: "GET" | "POST";
   url: string;
   headers: Record<string, string>;
   body?: unknown;
+  /** Aborted when the request times out; custom transports should forward it to their I/O. */
+  signal?: AbortSignal;
 }
 
 export interface VaultTransportResponse {
@@ -43,6 +48,8 @@ export interface VaultClientOptions {
   getToken?: () => string | null | undefined | Promise<string | null | undefined>;
   /** Replaces the default fetch transport, e.g. with a fake in unit tests or the e2e mock backend. */
   transport?: VaultTransport;
+  /** Per-request timeout in milliseconds. Defaults to `DEFAULT_VAULT_TIMEOUT_MS`. */
+  timeoutMs?: number;
 }
 
 export interface VaultClient {
@@ -153,6 +160,8 @@ function assertPositive(value: number, name: string): void {
 export function createVaultClient(options: VaultClientOptions): VaultClient {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const transport = options.transport ?? defaultTransport;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_VAULT_TIMEOUT_MS;
+  assertPositive(timeoutMs, "timeoutMs");
 
   async function send(method: "GET" | "POST", path: string, body?: unknown) {
     const headers: Record<string, string> = { accept: "application/json" };
