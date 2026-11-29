@@ -118,16 +118,23 @@ export const parseDepositResult = obj<DepositResult>({ tx_id: str });
 
 export const parseWithdrawResult = obj<WithdrawResult>({ tx_id: str, queued: bool });
 
-const DECIMAL_AMOUNT = /^\d+(\.\d+)?$/;
+/** Stellar assets carry at most 7 fractional digits. */
+const MAX_FRACTIONAL_DIGITS = 7;
 
-/** Accepts a positive decimal string such as "1" or "1.5"; rejects zero, negatives, and anything else. */
-export function validateAmount(value: unknown): string {
-  if (typeof value !== "string" || !DECIMAL_AMOUNT.test(value)) {
-    throw new VaultSdkError("validation", "amount must be a positive decimal string");
+/**
+ * Rejects amounts with more fractional digits than a Stellar asset supports.
+ * Throws a `validation` VaultSdkError naming the offending value.
+ */
+export function assertAmountPrecision(value: number, name = "amount"): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new VaultSdkError("validation", `${name} must be a finite number, received ${String(value)}`);
   }
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) {
-    throw new VaultSdkError("validation", "amount must be a positive decimal string");
+  const scaled = Math.abs(value) * 10 ** MAX_FRACTIONAL_DIGITS;
+  if (Math.abs(scaled - Math.round(scaled)) > 1e-6) {
+    throw new VaultSdkError(
+      "validation",
+      `${name} must have at most ${MAX_FRACTIONAL_DIGITS} decimal places, received ${value}`,
+    );
   }
   return value;
 }
