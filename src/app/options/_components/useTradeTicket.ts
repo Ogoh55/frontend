@@ -5,6 +5,7 @@ import { useBackendData } from "../../../lib/context/BackendDataContext";
 import { useWalletStore } from "../../../lib/store/wallet";
 import { collateralRequired } from "../../../lib/collateral";
 import { useIntegrityStore } from "../../../lib/integrity/integrityStore";
+import { integerSchema } from "../../../lib/validation";
 import type { Expiry, TradeState } from "./types";
 
 interface Args {
@@ -87,6 +88,10 @@ export function useTradeTicket({ trade, sym, expiry, spot, contracts, onDone }: 
       return;
     }
     if (!trade || !tradeGreeks || insufficientFunds || submitting || integrityBlocked) return;
+    if (!qtyValid) {
+      setTradeError("Quantity must be a positive whole number");
+      return;
+    }
     setSubmitting(true);
     setTradeError(null);
     try {
