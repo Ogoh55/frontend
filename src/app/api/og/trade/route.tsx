@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import { ShareCardImage, CARD_SIZE } from "../../../../lib/share/cardImage";
-import { getSigningSecret, verifyShareId, ShareConfigError } from "../../../../lib/share/payload";
+import { getSigningSecret, isWellFormedShareId, verifyShareId, ShareConfigError } from "../../../../lib/share/payload";
 
 export const runtime = "edge";
 
