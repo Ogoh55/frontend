@@ -14,6 +14,7 @@ interface Args {
   expiry: Expiry;
   spot: number;
   contracts: string;
+  setContracts: (c: string) => void;
   onDone: () => void;
 }
 
@@ -120,6 +121,7 @@ export function useTradeTicket({ trade, sym, expiry, spot, contracts, onDone }: 
     submitting,
     balance,
     qty,
+    qtyEmpty,
     tradeGreeks,
     collateral,
     insufficientFunds,
