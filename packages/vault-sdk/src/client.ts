@@ -26,6 +26,8 @@ export interface VaultTransportRequest {
 
 export interface VaultTransportResponse {
   status: number;
+  /** HTTP status text, used in error messages when the body has no `message`. */
+  statusText?: string;
   /** Parsed JSON body, or `undefined` when the body is empty or not JSON. */
   body: unknown;
   /** Raw `Content-Type` header of the response, when the transport can observe it. */
@@ -128,10 +130,10 @@ const defaultTransport: VaultTransport = async ({ method, url, headers, body }) 
   return { status: 429, body: undefined };
 };
 
-function errorCode(body: unknown): string | undefined {
+function errorField(body: unknown, field: "code" | "message"): string | undefined {
   if (typeof body !== "object" || body === null) return undefined;
-  const code = (body as { code?: unknown }).code;
-  return typeof code === "string" ? code : undefined;
+  const value = (body as Record<string, unknown>)[field];
+  return typeof value === "string" ? value : undefined;
 }
 
 /** Statuses that are worth retrying for a GET: the backend or a proxy in front of it hiccuped. */
