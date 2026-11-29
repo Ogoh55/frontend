@@ -30,6 +30,9 @@ function redact(uri: string): string {
 }
 
 export async function POST(req: Request): Promise<Response> {
+  const type = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!ACCEPTED_TYPES.has(type)) return new Response("Unsupported Media Type", { status: 415 });
+
   const length = Number(req.headers.get("content-length") ?? 0);
   if (length > MAX_BYTES) return new Response(null, { status: 413 });
 
