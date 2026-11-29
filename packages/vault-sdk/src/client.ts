@@ -9,7 +9,13 @@
 
 import { httpError, VaultSdkError } from "./errors";
 import type { DepositResult, VaultDetail, VaultSummary, WithdrawResult } from "./types";
-import { parseDepositResult, parseVaultDetail, parseVaultSummaries, parseWithdrawResult } from "./validate";
+import {
+  assertAmountPrecision,
+  parseDepositResult,
+  parseVaultDetail,
+  parseVaultSummaries,
+  parseWithdrawResult,
+} from "./validate";
 
 export interface VaultTransportRequest {
   method: "GET" | "POST";
@@ -22,6 +28,8 @@ export interface VaultTransportResponse {
   status: number;
   /** Parsed JSON body, or `undefined` when the body is empty or not JSON. */
   body: unknown;
+  /** Raw `Content-Type` header of the response, when the transport can observe it. */
+  contentType?: string;
 }
 
 export type VaultTransport = (request: VaultTransportRequest) => Promise<VaultTransportResponse>;
@@ -162,6 +170,13 @@ export function createVaultClient(options: VaultClientOptions): VaultClient {
   }
 
   function checked(res: VaultTransportResponse): unknown {
+    if (res.contentType !== undefined && !isJsonContentType(res.contentType)) {
+      throw new VaultSdkError(
+        "http",
+        `Vault API returned a non-JSON response (HTTP ${res.status}, content-type ${res.contentType})`,
+        { status: res.status },
+      );
+    }
     if (res.status < 200 || res.status > 299) throw httpError(res.status, errorCode(res.body));
     return res.body;
   }
@@ -184,12 +199,14 @@ export function createVaultClient(options: VaultClientOptions): VaultClient {
 
     async deposit(id, amount) {
       assertPositive(amount, "amount");
+      assertAmountPrecision(amount, "amount");
       const res = await send("POST", `${vaultPath(id)}/deposit`, { amount });
       return parseDepositResult(checked(res), "DepositResult");
     },
 
     async withdraw(id, shares) {
       assertPositive(shares, "shares");
+      assertAmountPrecision(shares, "shares");
       const res = await send("POST", `${vaultPath(id)}/withdraw`, { shares });
       return parseWithdrawResult(checked(res), "WithdrawResult");
     },

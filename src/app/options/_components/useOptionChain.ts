@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "../../../lib/api/queryKeys";
 import { EXPIRIES, bs, smileVol } from "../../../lib/pricing";
@@ -164,7 +164,7 @@ export function useOptionChain(
   });
   const t = expiryDays / 365;
   const chain = useMemo((): ChainRow[] => {
-    if (q.data) return q.data;
+    if (committed) return committed;
     if (!q.isError) return [];
     // Backend unreachable — fall back to the local Black-Scholes calc
     // so the chain still renders something usable.
