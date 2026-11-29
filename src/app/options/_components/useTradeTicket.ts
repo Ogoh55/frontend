@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { ApiError } from "../../../lib/api/client";
 import { useBackendData } from "../../../lib/context/BackendDataContext";
 import { useWalletStore } from "../../../lib/store/wallet";
 import { collateralRequired } from "../../../lib/collateral";
 import { useIntegrityStore } from "../../../lib/integrity/integrityStore";
+import { integerSchema } from "../../../lib/validation";
 import type { Expiry, TradeState } from "./types";
 
 interface Args {
@@ -17,7 +19,8 @@ interface Args {
 }
 
 // Validation, collateral and funds checks + submit for the single-leg ticket.
-export function useTradeTicket({ trade, sym, expiry, spot, contracts, setContracts, onDone }: Args) {
+export function useTradeTicket({ trade, sym, expiry, spot, contracts, onDone }: Args) {
+  const t = useTranslations();
   const [showTradeConfirm, setShowTradeConfirm] = useState(false);
   const [tradeError, setTradeError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -25,17 +28,8 @@ export function useTradeTicket({ trade, sym, expiry, spot, contracts, setContrac
   const { account, open: openBackendPosition } = useBackendData();
   const balance = account?.balance ?? 0;
   const qty = Math.max(0.01, parseFloat(contracts) || 1);
-  const qtyEmpty = contracts.trim() === "";
-
-  // Same key the chain query uses (queryKeys.chain(sym, expiryDays)).
-  // A quantity sized for one market must not carry over to another.
-  const marketKey = `${sym}:${expiry.days}`;
-  const prevMarketKey = useRef(marketKey);
-  useEffect(() => {
-    if (prevMarketKey.current === marketKey) return;
-    prevMarketKey.current = marketKey;
-    setContracts("");
-  }, [marketKey, setContracts]);
+  // Checked on the raw input: `|| 1` turns NaN into 1, so qty alone never shows it.
+  const qtyIsFinite = contracts.trim() === "" || Number.isFinite(parseFloat(contracts));
   const tradeGreeks = trade ? (trade.side === "call" ? trade.row.call : trade.row.put) : null;
   const collateral =
     trade && trade.mode === "write"
@@ -48,6 +42,8 @@ export function useTradeTicket({ trade, sym, expiry, spot, contracts, setContrac
     : 0;
   const insufficientFunds = balance < requiredFunds;
   const notSignedIn = !token;
+  /** False when no wallet is connected; the ticket submit button is disabled. */
+  const canSubmit = !notSignedIn;
 
   // ── Integrity block ───────────────────────────────────────────────────────
   // Read whether trading is currently blocked for this symbol.  This is a
@@ -56,8 +52,47 @@ export function useTradeTicket({ trade, sym, expiry, spot, contracts, setContrac
   const isTradingBlocked = useIntegrityStore((s) => s.isTradingBlocked);
   const integrityBlocked = isTradingBlocked(sym);
 
+  // Classify error and return i18n key
+  function classifyTradeError(err: unknown): string {
+    if (err instanceof ApiError) {
+      // Wallet rejection (user cancelled)
+      if (/user (declined|rejected|denied)|declined access|rejected|denied|cancel/i.test(err.message)) {
+        return t("tradeTicket.errors.wallet_rejected");
+      }
+      // Backend validation errors (4xx)
+      if (err.status >= 400 && err.status < 500) {
+        return t("tradeTicket.errors.validation_failed");
+      }
+      // Network/retryable errors (5xx) or circuit open/timeout
+      if (err.status >= 500 || err.reason === "circuit_open" || err.reason === "timeout") {
+        return t("tradeTicket.errors.network_error");
+      }
+      // Fallback to backend error
+      return t("tradeTicket.errors.backend_error");
+    }
+    // Network/fetch errors
+    if (err instanceof TypeError) {
+      return t("tradeTicket.errors.network_error");
+    }
+    // Wallet-related errors
+    const msg = typeof err === "string" ? err : err instanceof Error ? err.message : (err as { message?: string })?.message;
+    if (typeof msg === "string" && /user (declined|rejected|denied)|declined access|rejected|denied|cancel/i.test(msg)) {
+      return t("tradeTicket.errors.wallet_rejected");
+    }
+    // Generic backend error fallback
+    return t("tradeTicket.errors.backend_error");
+  }
+
   const execTrade = async () => {
-    if (!trade || !tradeGreeks || qtyEmpty || insufficientFunds || submitting || integrityBlocked) return;
+    if (!qtyIsFinite) {
+      setTradeError("Enter a valid amount.");
+      return;
+    }
+    if (!trade || !tradeGreeks || insufficientFunds || submitting || integrityBlocked) return;
+    if (!qtyValid) {
+      setTradeError("Quantity must be a positive whole number");
+      return;
+    }
     setSubmitting(true);
     setTradeError(null);
     try {
@@ -72,7 +107,7 @@ export function useTradeTicket({ trade, sym, expiry, spot, contracts, setContrac
       setShowTradeConfirm(false);
       onDone();
     } catch (err) {
-      setTradeError(err instanceof ApiError ? err.message : "Failed to open position");
+      setTradeError(classifyTradeError(err));
     } finally {
       setSubmitting(false);
     }
@@ -91,6 +126,8 @@ export function useTradeTicket({ trade, sym, expiry, spot, contracts, setContrac
     collateral,
     insufficientFunds,
     notSignedIn,
+    /** False when the wallet is disconnected. */
+    canSubmit,
     /** True when the integrity guard has flagged this symbol as suspect. */
     integrityBlocked,
     execTrade,
