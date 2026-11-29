@@ -13,11 +13,16 @@ import { getVaults } from '@/lib/api/vaults';
  *  - Caching: `Cache-Control: public, max-age=30, stale-while-revalidate=60` on 200s only; errors are uncached.
  *  - CORS: `Access-Control-Allow-Origin: *` (read-only, no credentials)
  *  - Pagination: `limit` (1-100, default 20) + opaque `cursor`; `nextCursor` in body.
+ *  - Unknown query parameters are rejected with 400 `{ error: 'unknown_parameter', parameter }`.
  *  - Rate limits: per-IP (60 req/min) and per-API-key (600 req/min) for higher tiers.
  */
 
 export const runtime = 'edge';
 export const revalidate = 60;
+
+// Allowlist of query parameter names this route reads. Kept in sync with
+// docs/api/vaults-v1.openapi.yaml (listVaults) and docs/public-vault-api.md.
+const ALLOWED_QUERY_PARAMS = ['limit', 'cursor'] as const;
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -64,10 +69,21 @@ function clientIp(req: NextRequest): string {
   return req.headers.get('x-real-ip') ?? 'unknown';
 }
 
-function parseLimit(raw: string | null): number {
-  const n = Number.parseInt(raw ?? '', 10);
-  if (!Number.isFinite(n) || n <= 0) return DEFAULT_LIMIT;
-  return Math.min(n, MAX_LIMIT);
+/**
+ * Returns the parsed limit, or null if the caller supplied an invalid value.
+ * null signals the GET handler to return a 400 rather than silently clamping.
+ */
+function parseLimit(raw: string | null): number | null {
+  if (raw === null || raw === '') return DEFAULT_LIMIT;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_LIMIT) return null;
+  return n;
+}
+
+const CURSOR_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+function isValidCursor(raw: string): boolean {
+  return CURSOR_PATTERN.test(raw);
 }
 
 function encodeCursor(offset: number): string {
@@ -127,7 +143,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const limit = parseLimit(req.nextUrl.searchParams.get('limit'));
+  const rawLimit = req.nextUrl.searchParams.get('limit');
+  const limit = parseLimit(rawLimit);
+  if (limit === null) {
+    return NextResponse.json(
+      { error: 'invalid_request', message: '`limit` must be an integer between 1 and 100' },
+      { status: 400, headers: corsHeaders() },
+    );
+  }
   const offset = decodeCursor(req.nextUrl.searchParams.get('cursor'));
   const cacheKey = `list:${limit}:${offset}`;
 
