@@ -19,7 +19,7 @@
 // Shares are fixed at the initial capacity (1 share per quote unit), since the
 // simulation has no deposits or withdrawals.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { bs, selectStrike } from "../src/lib/pricing";
 
 export interface Snapshot {
@@ -197,5 +197,16 @@ if (require.main === module) {
     console.log(`[backtest] wrote ${flags.out}`);
   } else {
     process.stdout.write(json);
+  }
+}
+
+if (require.main === module) {
+  try {
+    main();
+  } catch (err) {
+    // The output file is only written after the run completes, so on any
+    // failure the previous output (if any) is untouched.
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
   }
 }
