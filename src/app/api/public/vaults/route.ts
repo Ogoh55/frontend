@@ -80,6 +80,12 @@ function parseLimit(raw: string | null): number | null {
   return n;
 }
 
+const CURSOR_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+function isValidCursor(raw: string): boolean {
+  return CURSOR_PATTERN.test(raw);
+}
+
 function encodeCursor(offset: number): string {
   return Buffer.from(String(offset), 'utf8').toString('base64url');
 }
