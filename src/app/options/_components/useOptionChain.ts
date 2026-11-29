@@ -155,7 +155,14 @@ export function useOptionChain(
   const recordReject = useIntegrityStore((s) => s.recordReject);
   const q = useQuery({
     queryKey: queryKeys.chain(sym, expiryDays),
-    queryFn: () => getChain(sym, expiryDays),
+    queryFn: async () => {
+      const key = `${sym}:${expiryDays}`;
+      const hit = chainCache.get(key);
+      if (hit && Date.now() - hit.fetchedAt < CHAIN_CACHE_TTL_MS) return hit.entries;
+      const entries = await getChain(sym, expiryDays);
+      chainCache.set(key, { entries, fetchedAt: Date.now() });
+      return entries;
+    },
     select: mapChainEntries,
     refetchInterval: CHAIN_POLL_INTERVAL,
     // Keep the cached entry "fresh" for the full poll interval so that
