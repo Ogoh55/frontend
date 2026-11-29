@@ -6,32 +6,47 @@ export const runtime = "edge";
 
 // Local font files (see ./fonts/NOTICE.md), bundled with the edge
 // function via `new URL(..., import.meta.url)`. Loaded once per isolate.
+//
+// A missing or unreadable font must not take the route down: that font is
+// skipped (the renderer falls back to its default font) and a single warning
+// names the path. The flag keeps it to one warning per isolate, not one per request.
+let warnedMissingFont = false;
+
+async function loadFont(url: URL): Promise<ArrayBuffer | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.arrayBuffer();
+  } catch (err) {
+    if (!warnedMissingFont) {
+      warnedMissingFont = true;
+      console.warn(`[og/trade] font file could not be loaded (${url.pathname}): ${String(err)}; using the default font`);
+    }
+    return null;
+  }
+}
+
 const fonts = Promise.all([
-  fetch(new URL("./fonts/fraunces-latin-600-normal.woff", import.meta.url)).then(r => r.arrayBuffer()),
-  fetch(new URL("./fonts/ibm-plex-sans-latin-500-normal.woff", import.meta.url)).then(r => r.arrayBuffer()),
-  fetch(new URL("./fonts/jetbrains-mono-latin-600-normal.woff", import.meta.url)).then(r => r.arrayBuffer()),
+  loadFont(new URL("./fonts/fraunces-latin-600-normal.woff", import.meta.url)),
+  loadFont(new URL("./fonts/ibm-plex-sans-latin-500-normal.woff", import.meta.url)),
+  loadFont(new URL("./fonts/jetbrains-mono-latin-600-normal.woff", import.meta.url)),
 ]);
 
 const NO_STORE = { "cache-control": "no-store" };
 
-// Shown for unknown or tampered ids so stale or mistyped share links still
-// unfurl to a branded card. Palette matches cardImage.tsx's C.
-function FallbackCardImage() {
-  return (
-    <div style={{
-      width: "100%", height: "100%", display: "flex", flexDirection: "column",
-      alignItems: "center", justifyContent: "center", gap: 20,
-      background: "#14130F", color: "#F3EEE3", fontFamily: "Plex",
-      border: "2px solid rgba(245,238,220,0.10)",
-    }}>
-      <div style={{ fontFamily: "Fraunces", fontSize: 96, lineHeight: 1 }}>Zenith Options</div>
-      <div style={{ display: "flex", fontSize: 32, color: "#9C9484" }}>Options on Stellar · trade not found</div>
-    </div>
-  );
-}
+// Documented id format: base64url payload + "." + base64url signature.
+// Characters outside [A-Za-z0-9_\-.] (including "/") are never valid, so
+// reject them immediately rather than letting verifyShareId silently return
+// null — this gives the caller a 400 instead of a 400-with-no-reason.
+const VALID_ID_RE = /^[A-Za-z0-9_.\-]+$/;
 
 export async function GET(req: Request) {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
+  const raw = new URL(req.url).searchParams.get("id") ?? "";
+  // Normalise: strip any trailing slashes that a sloppy client may append.
+  const id = raw.replace(/\/+$/, "");
+  if (!id || !VALID_ID_RE.test(id)) {
+    return new Response("Invalid share id", { status: 400, headers: NO_STORE });
+  }
   let secret: string;
   try {
     secret = getSigningSecret();
@@ -41,13 +56,15 @@ export async function GET(req: Request) {
   }
   const card = await verifyShareId(id, secret);
   const [fraunces, plex, mono] = await fonts;
-  return new ImageResponse(card ? <ShareCardImage card={card} /> : <FallbackCardImage />, {
+  const available = [
+    fraunces && ({ name: "Fraunces", data: fraunces, weight: 600, style: "normal" } as const),
+    plex && ({ name: "Plex", data: plex, weight: 500, style: "normal" } as const),
+    mono && ({ name: "Mono", data: mono, weight: 600, style: "normal" } as const),
+  ].filter((font): font is NonNullable<typeof font> => Boolean(font));
+  return new ImageResponse(<ShareCardImage card={card} />, {
     ...CARD_SIZE,
-    fonts: [
-      { name: "Fraunces", data: fraunces, weight: 600, style: "normal" },
-      { name: "Plex", data: plex, weight: 500, style: "normal" },
-      { name: "Mono", data: mono, weight: 600, style: "normal" },
-    ],
+    // Omitted entirely when no font loaded, so the renderer uses its default font.
+    ...(available.length > 0 ? { fonts: [...available] } : {}),
     // A signed id fully determines the image, so it can be cached hard.
     // Kept to a week at the CDN (not "immutable") so rotating the signing
     // secret actually retires old cards within a bounded time.
