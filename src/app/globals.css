@@ -184,9 +184,42 @@ html[data-motion="reduce"] *::after {
   --color-brand:       #b59665;
 }
 
+/*
+ * Shared keyboard focus ring. Applied as `className="focus-ring"` on
+ * interactive elements; only shows for keyboard focus (:focus-visible) and
+ * uses the brand token so it stays visible on raised and base surfaces.
+ */
+.focus-ring:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 html,
 body {
   background: var(--color-surface-base);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
+}
+
+/* Keyboard focus on the options page (#383): only shows for keyboard users. */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -40px;
+  z-index: 1000;
+  padding: 8px 12px;
+  background: var(--bg-raised);
+  color: var(--text-hi);
+  border: 1px solid var(--brand);
+  border-radius: 4px;
+}
+.skip-link:focus {
+  top: 8px;
+}
+.view-tab:focus-visible,
+.cc.tradeable:focus-visible,
+.skip-link:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
