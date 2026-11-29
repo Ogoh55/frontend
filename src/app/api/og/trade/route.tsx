@@ -55,8 +55,6 @@ export async function GET(req: Request) {
     throw err;
   }
   const card = await verifyShareId(id, secret);
-  if (!card) return new Response("Invalid or tampered share link", { status: 400, headers: NO_STORE });
-
   const [fraunces, plex, mono] = await fonts;
   const available = [
     fraunces && ({ name: "Fraunces", data: fraunces, weight: 600, style: "normal" } as const),
